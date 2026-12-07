@@ -17,6 +17,7 @@ WORKER_COUNT = 2 * GPU_COUNT
 def main():
     parser = argparse.ArgumentParser(description="Collect scene-disjoint 80/20 R2R train rollouts")
     parser.add_argument("--output", type=Path, required=True, help="new directory for this invocation")
+    parser.add_argument("--model", help="model ID accepted by the configured endpoint (default: deepseek-flash)")
     parser.add_argument("--seed", type=int, default=1179)
     parser.add_argument("--port", type=int, default=9420)
     mode = parser.add_mutually_exclusive_group()
@@ -60,6 +61,8 @@ def main():
         overrides.append("api=fake")
         os.environ.pop("ANTHROPIC_API_KEY", None)
     app = runner.compose_app("std_r2r_es_bareES", overrides)
+    if args.model is not None:
+        app["agent"]["model"]["id"] = args.model
     app["task"].update(split="train", require=[str(train.resolve())])
     name = "rsi_train_baseline"
     run_dir = private / (f"fakeapi_{name}" if args.dry_run else "runner")

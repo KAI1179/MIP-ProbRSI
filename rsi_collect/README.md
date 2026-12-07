@@ -12,6 +12,8 @@ Start collection with a fresh output directory after the dry run completes.
 
     python -m rsi_collect.run --output outputs/rsi-train-01
 
+If your Anthropic-compatible endpoint uses a model alias, pass its exact ID with `--model`.
+
 The collector starts 16 independent loopback servers, ports 9420–9435, with GPU IDs 0–7 twice. Use --port to select a different contiguous range. It uses the original CC bareES action budget and observation schedule. Private files retain the runner logs and all attempts, including incomplete episodes. On partial failure the command exits nonzero and prints manifest slots to rerun with --slots in a fresh output directory. Reuse the same seed and identical train file; compare the saved manifest and dataset checksum when combining runs. A new output directory identifies each invocation.
 
 The deterministic manifest assigns slots 0–79 to search and 80–99 to held-out development. It balances sampling over disjoint scene sets and suppresses repeated route identifiers and identical reference paths. --manifest-only writes the split without starting servers or calling a model.
