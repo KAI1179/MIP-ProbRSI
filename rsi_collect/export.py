@@ -12,8 +12,8 @@ def lines(path):
             yield json.loads(line)
 
 
-def export_one(root, slot, row, record):
-    raw = root / "private" / "runner"
+def export_one(root, slot, row, record, *, run_dir=None):
+    raw = run_dir if run_dir is not None else root / "private" / "runner"
     live = raw / f"live_{slot}"
     if record["episode_id"] != row["episode_id"]:
         raise ValueError("runner identity mismatch")

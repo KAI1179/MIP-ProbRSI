@@ -9,6 +9,8 @@ from exp_workspace.bareES.mcp.env import EmbodiedScoreEnv
 
 
 class CollectionEnv(EmbodiedScoreEnv):
+    name = "CollectionEnv"
+
     def __init__(self, manifest, audit, **kwargs):
         super().__init__(**kwargs)
         self.rows = json.loads(Path(manifest).read_text())["episodes"]

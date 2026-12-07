@@ -829,8 +829,9 @@ class Runner:
             async with write_lock:
                 summary_path.write_text(json.dumps(summary or build_summary(), indent=2))
 
+        worker_stagger_s = float(app["run"].get("worker_stagger_s", 2))
         async def worker(position: int, url: str) -> None:
-            await asyncio.sleep(position * 2)  # stagger cold-server scene loads
+            await asyncio.sleep(position * worker_stagger_s)  # stagger cold-server scene loads
             while True:
                 if drain.is_set() or drain_sentinel.exists():
                     print(f"[std] worker {position} ({url}) draining — no new episode pulled")

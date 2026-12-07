@@ -10,12 +10,19 @@ from .export import export_one
 from .sample import select
 
 
+GPU_COUNT = 8
+WORKER_COUNT = 2 * GPU_COUNT
+
+
 def main():
     parser = argparse.ArgumentParser(description="Collect scene-disjoint 80/20 R2R train rollouts")
     parser.add_argument("--output", type=Path, required=True, help="new directory for this invocation")
     parser.add_argument("--seed", type=int, default=1179)
     parser.add_argument("--port", type=int, default=9420)
-    parser.add_argument("--manifest-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--manifest-only", action="store_true")
+    mode.add_argument("--dry-run", action="store_true",
+                      help="exercise all 16 workers with Habitat and a local scripted API")
     parser.add_argument("--slots", help="optional comma-separated manifest slots for targeted reruns")
     args = parser.parse_args()
     root = args.output.resolve()
@@ -23,10 +30,12 @@ def main():
     train = dataset / "vlnce/R2R_VLNCE_v1-3_preprocessed/train/train.json.gz"
     with gzip.open(train, "rt") as f:
         rows = select(json.load(f)["episodes"], args.seed)
-    slots = sorted({int(i) for i in args.slots.split(",")}) if args.slots else list(range(100))
+    slots = list(range(8)) + list(range(80, 88)) if args.dry_run else list(range(100))
+    if args.slots:
+        slots = sorted({int(i) for i in args.slots.split(",")})
     if not slots or min(slots) < 0 or max(slots) >= 100:
         parser.error("slots must be in 0..99")
-    if not args.manifest_only:
+    if not (args.manifest_only or args.dry_run):
         if not os.environ.get("ANTHROPIC_BASE_URL") or not os.environ.get("ANTHROPIC_AUTH_TOKEN"):
             parser.error("set ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN for the DeepSeek CC endpoint")
         if os.environ.get("CODING_AGENT_ALLOW_API_KEY") == "1" and os.environ.get("ANTHROPIC_API_KEY"):
@@ -44,21 +53,29 @@ def main():
     import runner
     from core import envserver
 
-    app = runner.compose_app("std_r2r_es_bareES", [
+    overrides = [
         "harness=cc", "model=deepseek-flash", "+models.deepseek-flash.cc.id=deepseek-flash",
-    ])
+    ]
+    if args.dry_run:
+        overrides.append("api=fake")
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+    app = runner.compose_app("std_r2r_es_bareES", overrides)
     app["task"].update(split="train", require=[str(train.resolve())])
-    run_dir = private / "runner"
-    app["run"].update(name="rsi_train_baseline", dir=str(run_dir),
-                      episodes=",".join(map(str, slots)), workers=16)
+    name = "rsi_train_baseline"
+    run_dir = private / (f"fakeapi_{name}" if args.dry_run else "runner")
+    app["run"].update(name=name, dir=str(run_dir),
+                      episodes=",".join(map(str, slots)), workers=WORKER_COUNT)
+    if args.dry_run:
+        app["run"]["worker_stagger_s"] = 0
     app["run"]["retry"]["max_attempts"] = 1
-    env = dict(app["env"], _target_="rsi_collect.env.CollectionEnv",
-               manifest=str(manifest), audit=str(private / "anchors"))
+    app["env"].update(_target_="rsi_collect.env.CollectionEnv",
+                      manifest=str(manifest), audit=str(private / "anchors"))
     handles = []
     try:
-        for i in range(16):
+        for i in range(WORKER_COUNT):
             port = args.port + i
-            handles.append(envserver.launch(dict(env, gpu_id=i % 8), port, private / f"server-{i}.log"))
+            env = dict(app["env"], gpu_id=i % GPU_COUNT)
+            handles.append(envserver.launch(env, port, private / f"server-{i}.log"))
         envserver.wait_healthy(handles, timeout_s=600)
         app["run"]["servers"] = [h.url for h in handles]
         runner.run(app)
@@ -72,12 +89,13 @@ def main():
             record = records[slot]
             if not runner.is_scored(record) or record.get("error") not in (None, "", "max_turns"):
                 raise ValueError(f"runner outcome: {record.get('error')}")
-            export_one(root, slot, rows[slot], record)
+            export_one(root, slot, rows[slot], record, run_dir=run_dir)
         except (KeyError, ValueError, OSError) as exc:
             print(f"Slot {slot} incomplete: {exc}")
             failed.append(slot)
     if failed:
-        raise SystemExit("Retry into a new output directory with --slots " + ",".join(map(str, failed)))
+        mode = "--dry-run " if args.dry_run else ""
+        raise SystemExit(f"Retry into a new output directory with {mode}--slots " + ",".join(map(str, failed)))
 
 
 if __name__ == "__main__":
