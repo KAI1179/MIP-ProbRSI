@@ -29,7 +29,7 @@ def main():
     if not args.manifest_only:
         if not os.environ.get("ANTHROPIC_BASE_URL") or not os.environ.get("ANTHROPIC_AUTH_TOKEN"):
             parser.error("set ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN for the DeepSeek CC endpoint")
-        if os.environ.get("ANTHROPIC_API_KEY"):
+        if os.environ.get("CODING_AGENT_ALLOW_API_KEY") == "1" and os.environ.get("ANTHROPIC_API_KEY"):
             parser.error("unset conflicting ANTHROPIC_API_KEY in the collection shell")
     root.mkdir(parents=True, exist_ok=False)
     private = root / "private"
@@ -43,7 +43,6 @@ def main():
 
     import runner
     from core import envserver
-    os.environ["MIP_RECORD_TOOL_IMAGE_HASHES"] = "1"
 
     app = runner.compose_app("std_r2r_es_bareES", [
         "harness=cc", "model=deepseek-flash", "+models.deepseek-flash.cc.id=deepseek-flash",

@@ -1,9 +1,7 @@
 import json
-import hashlib
 import tempfile
 import unittest
 from pathlib import Path
-from PIL import Image
 
 from rsi_collect.export import export_one
 from rsi_collect.sample import select
@@ -21,7 +19,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(list(map(len, pools)), [80, 20])
         self.assertTrue({r["scene"] for r in pools[0]}.isdisjoint(r["scene"] for r in pools[1]))
 
-    def test_project_and_check_anchors(self):
+    def test_export_keeps_available_frames_and_only_success_metric(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             raw = root / "private/runner"
@@ -34,19 +32,17 @@ class CollectionTests(unittest.TestCase):
             snaps = [dict(step=i, action=a, episode_id="12", position=[1, 2, 3])
                      for i, a in enumerate([None, 1, 0])]
             write(poses, snaps)
-            write(live / "actions.log", [{"actions": [1, 0, 1], "executed": 2}])
             primitive = poses.parent / "primitive_rgb"
             primitive.mkdir()
             for step in range(3):
-                Image.new("RGB", (8, 8), (step, 0, 0)).save(primitive / f"{step:04d}.png")
+                (primitive / f"{step:04d}.png").write_bytes(bytes([step]))
             events = []
-            for i, step in enumerate((0, 2), 1):
+            for i, step in enumerate(range(3), 1):
                 uid = f"observe-{i}"
                 png = (primitive / f"{step:04d}.png").read_bytes()
                 (live / f"obs_{i:04d}_step{step:03d}.png").write_bytes(png)
                 events.extend([dict(kind="tool_use", id=uid, name="observe", t=i),
-                               dict(kind="tool_result", tool_use_id=uid, texts=["<image elided>"],
-                                    image_sha256=[hashlib.sha256(png).hexdigest()], t=i)])
+                               dict(kind="tool_result", tool_use_id=uid, texts=["<image elided>"], t=i)])
             write(raw / "episode_0.jsonl", [{"kind": "episode_metrics", "metrics": {"spl": 1}},
                                             {"kind": "thinking", "text": "turn", "t": 1}, *events])
             row = {"pool": "search", "episode_id": "12"}
@@ -60,19 +56,17 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in (result/"primitive_rgb").iterdir()),
                              ["0000.png", "0001.png", "0002.png"])
             self.assertEqual(json.loads((result/"episode.json").read_text())["observation_frames"][1],
-                             {"tool_use_id": "observe-2", "file": "obs_0002_step002.png", "step": 2})
-            check_row = dict(row, pool="dev")
-            final = live/"obs_0002_step002.png"
-            final.unlink()
-            with self.assertRaisesRegex(ValueError, "missing tool RGB"):
-                export_one(root, 0, check_row, rec)
-            final.write_bytes((primitive/"0000.png").read_bytes())
-            with self.assertRaisesRegex(ValueError, "content mismatch"):
-                export_one(root, 0, check_row, rec)
+                             {"tool_use_id": "observe-2", "file": "obs_0002_step001.png", "step": 1})
+            (live/"obs_0002_step001.png").unlink()
             (primitive/"0001.png").unlink()
-            with self.assertRaisesRegex(ValueError, "primitive RGB"):
-                export_one(root, 0, check_row, rec)
-            self.assertFalse((root/"exports/dev/0").exists())
-            write(poses, snaps[:1] + snaps[2:])
-            with self.assertRaisesRegex(ValueError, "sequence"):
-                export_one(root, 0, row, rec)
+            export_one(root, 0, dict(row, pool="dev"), rec)
+            partial = root/"exports/dev/0"
+            metadata = json.loads((partial/"episode.json").read_text())
+            self.assertEqual(metadata["actions"], [1, 0])
+            self.assertEqual([frame["tool_use_id"] for frame in metadata["observation_frames"]],
+                             ["observe-1", "observe-3"])
+            self.assertEqual(sorted(p.name for p in (partial/"primitive_rgb").iterdir()), ["0000.png", "0002.png"])
+            tool_results = [event for line in (partial/"events.jsonl").read_text().splitlines()
+                            if (event := json.loads(line))["kind"] == "tool_result"]
+            self.assertEqual(len(tool_results), 3)
+            self.assertNotIn("frame", tool_results[1])

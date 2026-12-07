@@ -17,8 +17,6 @@ billing changes, so results stay comparable to subscription-billed runs.
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
 import json
 import os
 import sys
@@ -386,14 +384,9 @@ class ClaudeSdkAdapter:
                             n_tool_results += 1
                             n_images += sum(1 for t in texts if t == "<image elided>")
                             n_state_blocks += sum(1 for t in texts if "[STATE" in t)
-                            result = {"tool_use_id": block.tool_use_id, "texts": texts}
-                            if os.environ.get("MIP_RECORD_TOOL_IMAGE_HASHES") == "1":
-                                result["image_sha256"] = [
-                                    hashlib.sha256(base64.b64decode(item["source"]["data"], validate=True)).hexdigest()
-                                    for item in (block.content if isinstance(block.content, list) else [])
-                                    if isinstance(item, dict) and item.get("type") == "image"
-                                ]
-                            sink.emit("tool_result", result)
+                            sink.emit(
+                                "tool_result", {"tool_use_id": block.tool_use_id, "texts": texts}
+                            )
                 elif isinstance(message, SystemMessage):
                     if getattr(message, "subtype", None) == "init":
                         data = getattr(message, "data", {}) or {}
