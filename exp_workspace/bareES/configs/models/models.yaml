@@ -32,3 +32,6 @@ qwen3.7-plus:
   mini: {id: openai/qwen3.7-plus, api_base: https://dashscope-intl.aliyuncs.com/compatible-mode/v1}   # litellm has no DashScope rates (its dashscope/ rows are empty) -> unpriced
 gpt-6:
   codex: {id: gpt-6-astra}   # codex's slug for it (models_cache); run-name segment gpt-6 as in the 09-06 run
+opus-5.5:
+  cc: {id: claude-opus-5-5}
+  mini: {id: claude-opus-5-5}
