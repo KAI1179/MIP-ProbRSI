@@ -28,7 +28,7 @@ from core.panel import json_safe
 from core.retry import is_rate_limited
 
 
-def classify_outcome(result_msg: Any) -> str | None:
+def classify_outcome(result_msg: Any, *, last_assistant_text: str = "") -> str | None:
     """Map an SDK ResultMessage to the driver's error contract.
 
     The Agent SDK sets is_error=True even on a clean subtype="success"
@@ -46,6 +46,16 @@ def classify_outcome(result_msg: Any) -> str | None:
     """
     subtype = getattr(result_msg, "subtype", None)
     result_text = str(getattr(result_msg, "result", "") or "")
+    # Claude Code can emit an API refusal as assistant text.
+    auth_prefixes = (
+        "failed to authenticate. api error: 401",
+        "failed to authenticate. api error: 403",
+    )
+    if any(
+        text.lstrip().lower().startswith(auth_prefixes)
+        for text in (result_text, last_assistant_text)
+    ):
+        return "api_auth_error"
     if is_rate_limited(result_text):
         # subscription throttle returns subtype="success" is_error=True with a
         # "temporarily limiting requests" result — tag retryable so the driver
@@ -319,6 +329,7 @@ class ClaudeSdkAdapter:
         )
 
         result_msg: Any = None
+        last_assistant_text = ""
         # §14.2 payload accounting — what the model ACTUALLY accumulated this
         # session, counted from the same stream record_raw sees. With
         # context_control=False the transcript only ever grows, so these are
@@ -365,6 +376,7 @@ class ClaudeSdkAdapter:
                 if isinstance(message, AssistantMessage):
                     for block in message.content:
                         if isinstance(block, TextBlock):
+                            last_assistant_text = block.text
                             sink.emit("assistant_text", {"text": block.text})
                         elif isinstance(block, ThinkingBlock):
                             sink.emit(
@@ -397,7 +409,7 @@ class ClaudeSdkAdapter:
                 elif isinstance(message, ResultMessage):
                     result_msg = message
 
-        error = classify_outcome(result_msg)
+        error = classify_outcome(result_msg, last_assistant_text=last_assistant_text)
         # §14.2: the honest provider-payload manifest for a closed executor —
         # roles/images/STATE copies the session accumulated, the tool list the
         # model was actually shown, and the label that says this run is

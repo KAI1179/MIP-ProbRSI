@@ -298,8 +298,9 @@ def is_scored(rec: dict[str, Any]) -> bool:
       single navigation step (``error`` set + ``env_steps`` 0), so the model
       never really attempted the task. (A genuine turn-exhausted run has
       ``env_steps`` > 0 and stays counted.)
+    Explicit API authentication failures are excluded even after movement.
     """
-    if (rec.get("metrics") or {}).get("success") is None:
+    if rec.get("error") == "api_auth_error" or (rec.get("metrics") or {}).get("success") is None:
         return False
     return not (rec.get("error") and not ((rec.get("agent") or {}).get("env_steps") or 0))
 
