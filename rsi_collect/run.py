@@ -43,6 +43,7 @@ def main():
 
     import runner
     from core import envserver
+    os.environ["MIP_RECORD_TOOL_IMAGE_HASHES"] = "1"
 
     app = runner.compose_app("std_r2r_es_bareES", [
         "harness=cc", "model=deepseek-flash", "+models.deepseek-flash.cc.id=deepseek-flash",

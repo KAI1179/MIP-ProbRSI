@@ -1,5 +1,6 @@
 """Trusted R2R collection service. Only the bare MCP tools face the navigator."""
 import json
+from PIL import Image
 from pathlib import Path
 from uuid import uuid4
 
@@ -38,6 +39,11 @@ class CollectionEnv(EmbodiedScoreEnv):
         m = self._mgr
         record = dict(m._get_agent_state_unlocked(), pitch=float(m._world.pitch()),
                       step=m._step_count, action=action, episode_id=str(m._base.episode.episode_id))
+        # The reset/step already rendered this observation. Do not issue a tool call.
+        frames = self.slot / "primitive_rgb"
+        frames.mkdir(exist_ok=True)
+        rgb = m._current_obs["rgb"]
+        Image.fromarray(rgb).convert("RGB").save(frames / f"{m._step_count:04d}.png")
         with (self.slot / "poses.jsonl").open("a") as f:
             f.write(json.dumps(record, allow_nan=False) + "\n")
 
