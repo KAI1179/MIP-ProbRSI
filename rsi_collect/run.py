@@ -11,7 +11,6 @@ from .sample import select
 
 
 GPU_COUNT = 8
-WORKER_COUNT = 2 * GPU_COUNT
 
 
 def main():
@@ -20,12 +19,16 @@ def main():
     parser.add_argument("--model", help="model ID accepted by the configured endpoint (default: deepseek-flash)")
     parser.add_argument("--seed", type=int, default=1179)
     parser.add_argument("--port", type=int, default=9420)
+    parser.add_argument("--workers", type=int, default=GPU_COUNT,
+                        help="number of parallel environment workers (default: %(default)s)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--manifest-only", action="store_true")
     mode.add_argument("--dry-run", action="store_true",
-                      help="exercise all 16 workers with Habitat and a local scripted API")
+                      help="exercise the workers with Habitat and a local scripted API")
     parser.add_argument("--slots", help="optional comma-separated manifest slots for targeted reruns")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be positive")
     root = args.output.resolve()
     dataset = Path(os.environ.get("EMBODIEDSCORE_DATA_ROOT", "data/embodiedscore/datasets"))
     train = dataset / "vlnce/R2R_VLNCE_v1-3_preprocessed/train/train.json.gz"
@@ -67,7 +70,7 @@ def main():
     name = "rsi_train_baseline"
     run_dir = private / (f"fakeapi_{name}" if args.dry_run else "runner")
     app["run"].update(name=name, dir=str(run_dir),
-                      episodes=",".join(map(str, slots)), workers=WORKER_COUNT)
+                      episodes=",".join(map(str, slots)), workers=args.workers)
     if args.dry_run:
         app["run"]["worker_stagger_s"] = 0
     app["run"]["retry"]["max_attempts"] = 1
@@ -75,7 +78,7 @@ def main():
                       manifest=str(manifest), audit=str(private / "anchors"))
     handles = []
     try:
-        for i in range(WORKER_COUNT):
+        for i in range(args.workers):
             port = args.port + i
             env = dict(app["env"], gpu_id=i % GPU_COUNT)
             handles.append(envserver.launch(env, port, private / f"server-{i}.log"))

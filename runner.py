@@ -291,16 +291,13 @@ def is_scored(rec: dict[str, Any]) -> bool:
     calling STOP): it navigated, was evaluated, ``success`` is 0.0 — a
     legitimate FAILURE, not an error to hide (dropping it inflates SR).
 
-    EXCLUDES two kinds of non-attempts:
-    - genuine infra failures (timeout / crash) that produced no metrics
-      (``metrics == {}`` → ``success is None``);
-    - rate-limit / 'limit exceeded' casualties — errored WITHOUT taking a
-      single navigation step (``error`` set + ``env_steps`` 0), so the model
-      never really attempted the task. (A genuine turn-exhausted run has
-      ``env_steps`` > 0 and stays counted.)
-    Explicit API authentication failures are excluded even after movement.
+    Excludes API authentication failures and rate limits even when they occur
+    after movement. It also excludes records without a success metric and
+    errors before the first movement.
     """
-    if rec.get("error") == "api_auth_error" or (rec.get("metrics") or {}).get("success") is None:
+    if rec.get("error") in ("api_auth_error", "rate_limited"):
+        return False
+    if (rec.get("metrics") or {}).get("success") is None:
         return False
     return not (rec.get("error") and not ((rec.get("agent") or {}).get("env_steps") or 0))
 
