@@ -15,6 +15,7 @@ Start collection with a fresh output directory after the dry run completes.
 If your Anthropic-compatible endpoint uses a model alias, pass its exact ID with `--model`.
 
 To retry provider failures, pass the missing `--slots` and a fresh output directory. Use `--workers` to set the concurrency.
+Use `--episode-timeout SECONDS` to override the runner's wall-time limit per episode.
 
 The default run starts eight independent loopback servers, ports 9420–9427, with one server per GPU on IDs 0–7. Use --port to select a different contiguous range. It uses the original CC bareES action budget and observation schedule. Private files retain the runner logs and all attempts, including incomplete episodes. On partial failure the command exits nonzero and prints manifest slots to rerun with --slots in a fresh output directory. Reuse the same seed and identical train file and compare the saved manifest and dataset checksum when combining runs.
 

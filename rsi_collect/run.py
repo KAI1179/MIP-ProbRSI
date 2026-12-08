@@ -21,6 +21,8 @@ def main():
     parser.add_argument("--port", type=int, default=9420)
     parser.add_argument("--workers", type=int, default=GPU_COUNT,
                         help="number of parallel environment workers (default: %(default)s)")
+    parser.add_argument("--episode-timeout", type=int, metavar="SECONDS",
+                        help="override the runner's wall-time limit per episode")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--manifest-only", action="store_true")
     mode.add_argument("--dry-run", action="store_true",
@@ -29,6 +31,8 @@ def main():
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be positive")
+    if args.episode_timeout is not None and args.episode_timeout < 1:
+        parser.error("--episode-timeout must be positive")
     root = args.output.resolve()
     dataset = Path(os.environ.get("EMBODIEDSCORE_DATA_ROOT", "data/embodiedscore/datasets"))
     train = dataset / "vlnce/R2R_VLNCE_v1-3_preprocessed/train/train.json.gz"
@@ -71,6 +75,8 @@ def main():
     run_dir = private / (f"fakeapi_{name}" if args.dry_run else "runner")
     app["run"].update(name=name, dir=str(run_dir),
                       episodes=",".join(map(str, slots)), workers=args.workers)
+    if args.episode_timeout is not None:
+        app["run"]["episode_timeout_s"] = args.episode_timeout
     if args.dry_run:
         app["run"]["worker_stagger_s"] = 0
     app["run"]["retry"]["max_attempts"] = 1

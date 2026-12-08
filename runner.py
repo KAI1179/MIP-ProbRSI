@@ -828,6 +828,7 @@ class Runner:
                 summary_path.write_text(json.dumps(summary or build_summary(), indent=2))
 
         worker_stagger_s = float(app["run"].get("worker_stagger_s", 2))
+        episode_timeout_s = app["run"].get("episode_timeout_s", cfg["episode_timeout"] + 600)
         async def worker(position: int, url: str) -> None:
             await asyncio.sleep(position * worker_stagger_s)  # stagger cold-server scene loads
             while True:
@@ -850,7 +851,7 @@ class Runner:
                     try:
                         episode = await asyncio.wait_for(
                             self.run_episode(cfg, url, index),
-                            timeout=cfg["episode_timeout"] + 600,  # backstop over in-session caps
+                            timeout=episode_timeout_s,
                         )
                     except asyncio.TimeoutError:
                         print(f"[std] episode {index} TIMED OUT (backstop)")
