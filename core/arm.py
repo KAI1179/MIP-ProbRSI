@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
+import os
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +122,8 @@ class Arm:
             rendered = _render_knob(value)
             if rendered:  # "" and None mean "not set"; "0" is a real value
                 env[f"{prefix}_{suffix}"] = rendered
+        if self.dir == REPO_ROOT / "exp_workspace/bareES" and "BAREES_RSI_ARM" in os.environ:
+            env["BAREES_RSI_ARM"] = os.environ["BAREES_RSI_ARM"]
         return env
 
     # ── the briefing (prompts.py) ──

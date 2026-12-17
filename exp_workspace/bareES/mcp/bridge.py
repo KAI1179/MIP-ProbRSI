@@ -78,6 +78,93 @@ MAX_ACTIONS_PER_CALL = 50
 BARE = os.environ.get("BAREES_BARE", "1") == "1"
 AUTO_OBSERVE = os.environ.get("BAREES_AUTO_OBSERVE") == "1"
 
+_candidate = os.environ.get("BAREES_RSI_ARM", "off")
+_round3_arm = _candidate if _candidate in ("D7", "D8", "D9") else None
+if _round3_arm:
+    _candidate = "D5"
+_round2_arm = _candidate if _candidate in ("D4","D5","D6") else "off"
+if _round2_arm != "off":
+    _candidate = "D3"
+if _candidate not in ("off", "c1", "c2", "c3", "D1", "D2", "D3"):
+    raise ValueError("BAREES_RSI_ARM must be off, D1-D9 or c1-c3")
+_feedback = None
+if TASK == "nav" and BARE and _candidate in ("c1", "c2"):
+    if __package__:
+        from .feedback import Feedback
+    else:
+        from feedback import Feedback
+    _feedback = Feedback(_candidate)
+elif TASK == "nav" and BARE and _candidate in ("D1", "D2"):
+    if __package__:
+        from .designer_feedback import ForwardCheck, TurnCheck
+    else:
+        from designer_feedback import ForwardCheck, TurnCheck
+    _feedback = TurnCheck() if _candidate == "D1" else ForwardCheck()
+
+"""Inserted into the bareES bridge by r2_eval.py. Also used for offline replay."""
+from io import BytesIO
+from PIL import Image as PILImage
+import numpy as np
+
+D4_TEXT = "When similar places could fit, use the route you observed to distinguish the intended endpoint from a look-alike. A rough distance estimate alone does not establish its identity."
+D5_TEXT = "The view changed very little after forward motion. Does the current view support your next choice? This alone does not establish an obstacle."
+D6_TEXT = "You have made several turns in place. Which heading best fits the instruction and the landmarks you observed? Further alignment is fine if needed."
+
+
+class Round2:
+    def __init__(self, arm, threshold=0.005, angle=360, batches=3):
+        self.arm, self.threshold, self.angle, self.batches = arm, threshold, angle, batches
+        self.last = None
+        self.window = []
+        self.degrees = self.count = 0
+        self.locked = False
+
+    def executed(self, actions):
+        if not actions:
+            return
+        if self.arm == "D5":
+            self.window.extend(actions)
+            if set(actions) != {1}:
+                self.locked = False
+        elif set(actions) <= {2, 3}:
+            self.count += 1
+            self.degrees += 15 * len(actions)
+        else:
+            self.degrees = self.count = 0
+            self.locked = False
+
+    def image(self, png):
+        if self.arm == "D6":
+            if self.count >= self.batches and self.degrees >= self.angle and not self.locked:
+                self.locked = True
+                return [D6_TEXT]
+            return []
+        with PILImage.open(BytesIO(png)) as im:
+            current = np.asarray(im.convert("RGB").resize((64,64), PILImage.Resampling.BILINEAR), dtype=np.float32)
+        previous, self.last = self.last, current
+        actions, self.window = self.window, []
+        if previous is None or set(actions) != {1}:
+            return []
+        delta = float(np.abs(previous-current).mean()) / 255
+        if delta > self.threshold:
+            self.locked = False
+        elif len(actions) >= 3 and not self.locked:
+            self.locked = True
+            return [D5_TEXT]
+        return []
+
+if TASK == "nav" and BARE and _candidate == "D3":
+    if _round2_arm in ("D5","D6"):
+        _feedback = Round2(_round2_arm)
+        if _round3_arm:
+            if __package__:
+                from .round3_feedback import Round3
+            else:
+                from round3_feedback import Round3
+            _feedback = Round3(_round3_arm, _feedback)
+    elif _round2_arm not in ("off","D4"):
+        raise ValueError("Invalid round2 arm")
+
 if TASK not in ("nav", "objnav", "goat", "eqa", "express"):
     raise SystemExit(f"BAREES_TASK must be nav|objnav|goat|eqa|express, got {TASK!r}")
 EQA = TASK in ("eqa", "express")
@@ -294,6 +381,18 @@ def _goal_content(prefix: str) -> list:
     return [f"{prefix} sub-goal {k} of {n}: {g.get('task', '')}"]
 
 
+def _feedback_notes(png):
+    notes = _feedback.image(png)
+    directory = os.environ.get("BAREES_PUBLIC_GOALS")
+    if notes and _candidate == "c2" and directory:
+        try:
+            goal = (Path(directory) / str(_tool_calls)).read_text(encoding="utf8")
+        except FileNotFoundError:
+            return notes
+        notes[-1] += " Recent public intent: " + json.dumps(goal, ensure_ascii=False)
+    return notes
+
+
 @mcp.tool(description=_OBSERVE_DESC)
 def observe() -> list:
     global _tool_calls
@@ -304,6 +403,8 @@ def observe() -> list:
         content.extend(_goal_content("Current"))
     if not BARE:
         content.append(json.dumps({"clearance_m": clearance, **_budget_fields()}))
+    if _feedback and not _episode_over:
+        content.extend(_feedback_notes(png))
     return content
 
 
@@ -359,7 +460,10 @@ def step(actions: list[int]) -> list:  # bare `list` => FastMCP unstructured pat
     if bad:
         valid = " ".join(f"{a}={_NAMES[a]}" for a in VALID_ACTIONS)
         return {"error": f"invalid actions {bad}; valid: {valid}"}
-    return _with_view(_execute_actions(actions))
+    result = _execute_actions(actions)
+    if _feedback:
+        _feedback.executed(actions[:result["executed"]])
+    return _with_view(result)
 
 
 def _execute_actions(actions: list[int]) -> dict[str, Any]:
@@ -437,6 +541,8 @@ def _with_view(result: dict[str, Any]) -> Any:
     if clearance:
         result["clearance_m"] = clearance
     result["new_view"] = "the attached image is the camera view AFTER these actions"
+    if _feedback:
+        content.extend(_feedback_notes(png))
     return [Image(data=png, format="png"), json.dumps(result), *content]
 
 

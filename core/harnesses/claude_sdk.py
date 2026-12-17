@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
+from uuid import uuid4
 import sys
 import time
 from typing import Any
@@ -342,7 +344,16 @@ class ClaudeSdkAdapter:
         def record_raw(message: Any) -> None:
             sink.raw({"type": type(message).__name__, "msg": json_safe(message)})
 
-        async with ClaudeSDKClient(options=self._options(ctx)) as client:
+        options = self._options(ctx)
+        bridge_env = options.mcp_servers["env"]["env"]
+        goal_dir = None
+        if bridge_env.get("BAREES_RSI_ARM") == "c2":
+            goal_dir = ctx.live_dir / ("public-goals-" + uuid4().hex)
+            goal_dir.mkdir(parents=True)
+            bridge_env["BAREES_PUBLIC_GOALS"] = str(goal_dir.resolve())
+        public_goal = previous_goal = ""
+        public_call = 0
+        async with ClaudeSDKClient(options=options) as client:
             # The CLI starts reasoning before MCP servers finish connecting;
             # gate the prompt on the bridge reporting 'connected'.
             bridge_status: str | None = None
@@ -376,6 +387,11 @@ class ClaudeSdkAdapter:
                 if isinstance(message, AssistantMessage):
                     for block in message.content:
                         if isinstance(block, TextBlock):
+                            if goal_dir:
+                                for sentence in re.split(r"(?<=[.!?])\s+|\n+", block.text):
+                                    if re.search(r"\b(return to|back to|realign|reorient|exit|turn back|"
+                                                 r"head back|look back|backtrack|back away)\b", sentence, re.I):
+                                        public_goal = sentence.strip()[:320]
                             last_assistant_text = block.text
                             sink.emit("assistant_text", {"text": block.text})
                         elif isinstance(block, ThinkingBlock):
@@ -383,6 +399,14 @@ class ClaudeSdkAdapter:
                                 "thinking", {"chars": len(block.thinking), "text": block.thinking}
                             )
                         elif isinstance(block, ToolUseBlock):
+                            if goal_dir and block.name.split("__")[-1] in ("observe", "step"):
+                                public_call += 1
+                                goal = public_goal or previous_goal
+                                if goal:
+                                    tmp = goal_dir / "pending"
+                                    tmp.write_text(goal, encoding="utf8")
+                                    tmp.replace(goal_dir / str(public_call))
+                                previous_goal, public_goal = public_goal, ""
                             sink.emit(
                                 "tool_use",
                                 {"id": block.id, "name": block.name, "input": block.input},

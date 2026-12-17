@@ -27,6 +27,7 @@ def main():
     mode.add_argument("--manifest-only", action="store_true")
     mode.add_argument("--dry-run", action="store_true",
                       help="exercise the workers with Habitat and a local scripted API")
+    parser.add_argument("--record-spl", action="store_true", help="retain SPL in trusted evaluation summaries")
     parser.add_argument("--slots", help="optional comma-separated manifest slots for targeted reruns")
     args = parser.parse_args()
     if args.workers < 1:
@@ -81,7 +82,7 @@ def main():
         app["run"]["worker_stagger_s"] = 0
     app["run"]["retry"]["max_attempts"] = 1
     app["env"].update(_target_="rsi_collect.env.CollectionEnv",
-                      manifest=str(manifest), audit=str(private / "anchors"))
+                      manifest=str(manifest), audit=str(private / "anchors"), record_spl=args.record_spl)
     handles = []
     try:
         for i in range(args.workers):

@@ -11,8 +11,9 @@ from exp_workspace.bareES.mcp.env import EmbodiedScoreEnv
 class CollectionEnv(EmbodiedScoreEnv):
     name = "CollectionEnv"
 
-    def __init__(self, manifest, audit, **kwargs):
+    def __init__(self, manifest, audit, record_spl=False, **kwargs):
         super().__init__(**kwargs)
+        self.record_spl = record_spl
         self.rows = json.loads(Path(manifest).read_text())["episodes"]
         self.audit = Path(audit)
         self.index = {}
@@ -61,4 +62,7 @@ class CollectionEnv(EmbodiedScoreEnv):
 
     def evaluate(self, **kwargs):
         metrics = super().evaluate(**kwargs)
-        return {"success": metrics.get("success")}
+        result = {"success": metrics.get("success")}
+        if self.record_spl:
+            result["spl"] = metrics["spl"]
+        return result

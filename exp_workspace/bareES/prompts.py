@@ -18,6 +18,8 @@ Classic observe/step alternation on every line (auto_observe OFF), as bare.
 
 from __future__ import annotations
 
+import os
+
 _TOOLS_HEAD = """\
 You are controlling a robot in a real indoor environment (a photorealistic \
 3D scan of a building). You interact only through these tools:
@@ -387,4 +389,14 @@ def build_briefing(
         n_goals=n_goals,
         tilt_rule=_TILT_RULE if n_actions >= 6 else "",
     )
+    if task == "nav" and os.environ.get("BAREES_RSI_ARM") == "c3":
+        body += ("\nBefore STOP, check the exact target, required spatial relation and remaining "
+                 "route clauses against your latest view. If they match, STOP immediately. "
+                 "If motion would change the evidence, you may inspect its result before deciding.")
+    if task == "nav" and os.environ.get("BAREES_RSI_ARM") in ("D3","D4","D5","D6","D7","D8","D9"):
+        body += ("\nWhen deciding whether to STOP, consider the endpoint as described, including any "
+                 "specified spatial relation. If the current view and observed route already confirm "
+                 "it, you may STOP immediately.")
+    if task == "nav" and os.environ.get("BAREES_RSI_ARM") == "D4":
+        body += '\nWhen similar places could fit, use the route you observed to distinguish the intended endpoint from a look-alike. A rough distance estimate alone does not establish its identity.'
     return head + body
